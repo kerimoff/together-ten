@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1b1640">
+<meta name="referrer" content="no-referrer">
+<title>Together Ten</title>
+<style>
+  :root { --me: #ff8a3d; --friend: #3d9bff; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #1b1640; color: #fff;
+    font: 600 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    touch-action: none; -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+  /* ---------- start screen ---------- */
+  #start { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 7vmin;
+    align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, #3b2f8f, #1b1640); }
+  #start .hands { font-size: 17vmin; white-space: nowrap; }
+  #go { width: 34vmin; height: 34vmin; border-radius: 28%; background: #2fbf71; font-size: 16vmin;
+    box-shadow: 0 8px 0 rgba(0,0,0,.25); }
+  #go:active { transform: translateY(4px); }
+
+  /* ---------- two rows, with the task between them ---------- */
+  #game { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto 1fr; }
+  .row { position: relative; overflow: hidden; min-height: 0; min-width: 0; background: #120e30;
+    border: 6px solid transparent; transition: border-color .3s; }
+  .row.active { border-color: var(--c); }
+  #friendRow { --c: var(--friend); } #myRow { --c: var(--me); }
+  .row video, .row canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .row video { transition: opacity .3s; }
+  .playing .row:not(.active) video { opacity: .45; }
+
+  #task { display: flex; gap: 5vmin; align-items: center; justify-content: center; min-height: 26vmin;
+    padding: 2vmin; transition: background .3s; }
+  #task.win { background: #2fbf71; }
+  #sum { font-size: min(13vmin, 90px); font-weight: 800; white-space: nowrap; }
+  #sum .f { color: #7dbdff; } #sum .m { color: #ffa86b; }
+  #task.win #sum span { color: #fff; }
+  #dots { display: grid; grid-template-columns: repeat(5, auto); gap: 1.2vmin; }
+  .dot { width: min(5vmin, 32px); height: min(5vmin, 32px); border-radius: 50%; border: 3px solid rgba(255,255,255,.6); }
+  .dot.f { background: var(--friend); } .dot.m { background: var(--me); }
+  .dot.extra { background: none; border: 3px dashed #ff5a6e; } /* too many fingers */
+
+  .bubble { position: absolute; right: 10px; bottom: 10px; width: 22vmin; height: 22vmin; max-width: 130px; max-height: 130px; }
+  .bubble svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .bubble circle { fill: rgba(20,14,60,.72); stroke-width: 9; stroke: rgba(255,255,255,.2); }
+  .bubble .ring { stroke: #2fbf71; stroke-linecap: round; fill: none; }
+  .bubble b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: min(11vmin, 66px); font-weight: 800; }
+
+  #wait { position: absolute; inset: 0; display: flex; gap: 6vmin; align-items: center; justify-content: center; font-size: 16vmin; }
+  #waitIcon { animation: bob 1.2s ease-in-out infinite; }
+  #share { width: 28vmin; height: 28vmin; border-radius: 28%; background: var(--friend); font-size: 13vmin; box-shadow: 0 6px 0 rgba(0,0,0,.25); }
+  #hint { position: absolute; left: 50%; bottom: 14px; margin-left: -8vmin; font-size: 16vmin; animation: bob 1s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-10px); } }
+
+  .corner { position: fixed; z-index: 3; top: calc(12px + env(safe-area-inset-top)); }
+  #leave { left: 12px; width: 52px; height: 52px; border-radius: 50%; background: #e5484d; font-size: 24px; }
+  #stars { right: 16px; font-size: 28px; line-height: 52px; text-shadow: 0 2px 6px rgba(0,0,0,.6); }
+
+  @media (orientation: landscape) { /* sideways: friend left, me right */
+    #game { grid-template-rows: none; grid-template-columns: 1fr auto 1fr; }
+    #task { flex-direction: column; min-width: 40vmin; }
+  }
+  [hidden] { display: none !important; }
+
+  .fly { position: fixed; z-index: 6; bottom: -80px; pointer-events: none; font-size: 56px; animation: rise var(--t) ease-out forwards; }
+  @keyframes rise { 65% { opacity: 1; } 100% { transform: translate(var(--dx), -115vh); opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="start">
+  <div class="hands">🖐️➕✌️</div>
+  <button id="go" aria-label="Play">▶️</button>
+</div>
+
+<div id="game">
+  <div class="row" id="friendRow">
+    <video id="friendVideo" playsinline autoplay></video>
+    <div id="wait"><span id="waitIcon">⏳</span><button id="share" aria-label="Invite a friend" hidden>🔗</button></div>
+    <div class="bubble" hidden><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><circle class="ring" cx="50" cy="50" r="44" pathLength="1" stroke-dasharray="1"/></svg><b></b></div>
+  </div>
+  <div id="task"><div id="sum"></div><div id="dots"></div></div>
+  <div class="row" id="myRow">
+    <video id="myVideo" playsinline muted autoplay></video>
+    <canvas id="canvas"></canvas>
+    <div id="hint" hidden>🖐️</div>
+    <div class="bubble" hidden><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><circle class="ring" cx="50" cy="50" r="44" pathLength="1" stroke-dasharray="1"/></svg><b></b></div>
+  </div>
+</div>
+<button id="leave" class="corner" aria-label="Leave" hidden>✕</button>
+<div id="stars" class="corner"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
+<script>
+// Two children, two phones. The phone that sends the invite is the "host": it runs the game and
+// sends the state to the "guest" ten times a second. The guest only sends its finger count back.
+const HOLD_MS = 1500;            // a number must be held this long to count
+const GRACE_MS = 1500;           // time to look at a new task before holding starts
+const TICK_MS = 100;
+const SILENCE_MS = 8000;         // no news from the friend for this long = connection lost
+const LEVEL_STARS = [0, 5, 12];  // stars needed for level 1, 2, 3
+const MAX_BY_LEVEL = [5, 7, 10]; // biggest target at each level
+const CHEERS = ['❤️', '🎈', '⭐', '🌟', '💖', '🎉', '🦄', '🌈'];
+
+const $ = id => document.getElementById(id);
+const myVideo = $('myVideo'), friendVideo = $('friendVideo'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+const int = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(n)) || 0)); // never trust numbers from the network
+
+// ---------- who am I, which room ----------
+// The invite link carries a long random room name after the #, so nobody can guess it.
+const store = (box, key, value) => { try { if (value !== undefined) box.setItem(key, value); return box.getItem(key); } catch { return value ?? null; } };
+let room = location.hash.slice(1);
+const isHost = !room;
+if (isHost) room = store(sessionStorage, 'tt_room') || store(sessionStorage, 'tt_room', 'tt-' + crypto.randomUUID());
+const me = isHost ? 'host' : 'guest', friend = isHost ? 'guest' : 'host';
+const inviteUrl = location.href.split('#')[0] + '#' + room;
+
+// ---------- the game, run by the host ----------
+let S = { phase: 'first', turn: 'host', target: 3, locked: 0, held: 0, stars: int(store(localStorage, 'tt_stars'), 0, 1e6), counts: { host: 0, guest: 0 } };
+let holdStart = 0, holdCount = 0, notBefore = 0;
+const other = who => who === 'host' ? 'guest' : 'host';
+const activePlayer = () => S.phase === 'first' ? S.turn : S.phase === 'second' ? other(S.turn) : null;
+
+function newRound() {
+  const max = MAX_BY_LEVEL[LEVEL_STARS.filter(s => S.stars >= s).length - 1];
+  let target;
+  do target = rnd(3, max); while (target === S.target);
+  S = { ...S, phase: 'first', turn: other(S.turn), target, locked: 0, held: 0 };
+  notBefore = performance.now() + GRACE_MS;
+}
+
+function step(now) {
+  if (S.phase === 'win') { if (now > notBefore) newRound(); return; }
+  const count = S.counts[activePlayer()];
+  // first child: any number that leaves something for the friend. second child: exactly what is missing.
+  const ok = S.phase === 'first' ? count >= 1 && count < S.target : count === S.target - S.locked;
+  if (!ok || count !== holdCount || now < notBefore) { holdStart = now; holdCount = count; }
+  S.held = (now - holdStart) / HOLD_MS;
+  if (S.held < 1) return;
+  S.held = 0; holdStart = now;
+  if (S.phase === 'first') { S.phase = 'second'; S.locked = count; notBefore = now + 500; }
+  else { S.phase = 'win'; S.stars++; notBefore = now + 3000; store(localStorage, 'tt_stars', S.stars); }
+}
+
+function cleanState(d) {
+  return { phase: ['first', 'second', 'win'].includes(d.phase) ? d.phase : 'first', turn: d.turn === 'guest' ? 'guest' : 'host',
+    target: int(d.target, 1, 10), locked: int(d.locked, 0, 10), held: Math.min(1, Math.max(0, Number(d.held) || 0)),
+    stars: int(d.stars, 0, 1e6), counts: { host: int(d.counts?.host, 0, 10), guest: int(d.counts?.guest, 0, 10) } };
+}
+
+// ---------- connection ----------
+let peer = null, conn = null, stream = null, linked = false, lastHeard = 0, tryAt = 0;
+
+function connect() {
+  peer = isHost ? new Peer(room) : new Peer();
+  const p = peer;
+  p.on('open', () => { if (isHost) $('share').hidden = linked; else tryAt = 0; });
+  p.on('disconnected', () => setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000));
+  p.on('error', e => {
+    console.warn('peer', e.type);
+    if (e.type === 'peer-unavailable') { $('waitIcon').textContent = '⏳'; tryAt = performance.now() + 3000; } // friend not there yet
+    else if (p.destroyed) setTimeout(connect, 3000);
+  });
+  if (!isHost) return;
+  p.on('connection', c => {
+    c.on('open', () => {
+      if (linked) { c.send({ full: true }); setTimeout(() => c.close(), 1000); return; } // only two can play
+      conn = c;
+      link();
+    });
+    c.on('data', d => { if (c === conn) { heard(); S.counts.guest = int(d?.count, 0, 10); } });
+    c.on('close', () => { if (c === conn) unlink(); });
+  });
+  p.on('call', call => {
+    if (linked && call.peer === conn.peer) { call.answer(stream); call.on('stream', showFriend); }
+    else call.close();
+  });
+}
+
+function join() { // guest: knock on the host's door
+  tryAt = performance.now() + 15000;
+  conn?.close();
+  const c = conn = peer.connect(room, { serialization: 'json' });
+  c.on('data', d => {
+    if (c !== conn || !d) return;
+    if (d.full) { $('waitIcon').textContent = '👫🚫'; tryAt = performance.now() + 4000; return; }
+    heard();
+    S = cleanState(d);
+    if (!linked) { link(); peer.call(room, stream).on('stream', showFriend); }
+  });
+  c.on('close', () => { if (c === conn) unlink(); });
+}
+
+const heard = () => lastHeard = performance.now();
+function showFriend(s) { friendVideo.srcObject = s; friendVideo.play().catch(() => {}); }
+function link() {
+  linked = true; heard();
+  notBefore = performance.now() + GRACE_MS;
+  $('wait').hidden = true;
+}
+function unlink() {
+  linked = false; conn = null; S.counts[friend] = 0;
+  tryAt = performance.now() + 2000;
+  friendVideo.srcObject = null;
+  $('wait').hidden = false; $('waitIcon').textContent = '⏳';
+}
+
+function tick() {
+  const now = performance.now();
+  S.counts[me] = myCount;
+  if (linked && now - lastHeard > SILENCE_MS) { const c = conn; unlink(); c.close(); }
+  if (linked) {
+    if (isHost) step(now);
+    if (conn.open) conn.send(isHost ? S : { count: myCount });
+  } else if (!isHost && peer?.open && now > tryAt) {
+    if (conn) $('waitIcon').textContent = '📶✖️'; // the friend is there, but the two networks can't reach each other
+    join();
+  }
+  render(now);
+}
+
+// ---------- screen ----------
+let shown = '', wasWin = false;
+function render(now) {
+  $('game').classList.toggle('playing', linked);
+  document.querySelectorAll('.bubble').forEach(b => b.hidden = !linked);
+  $('stars').textContent = '⭐ ' + S.stars;
+  const active = linked ? activePlayer() : null;
+  for (const [row, who] of [['myRow', me], ['friendRow', friend]]) {
+    const el = $(row);
+    el.classList.toggle('active', active === who);
+    // the first child's locked number stays in the bubble
+    el.querySelector('b').textContent = (S.phase !== 'first' && who === S.turn ? S.locked : S.counts[who]) || '';
+    el.querySelector('.ring').style.strokeDashoffset = 1 - (active === who ? S.held : 0);
+    el.querySelector('.ring').style.opacity = active === who && S.held > 0.02 ? 1 : 0;
+  }
+  $('hint').hidden = !(active === me && now - lastHandsSeen > 2500);
+  renderTask();
+  const win = linked && S.phase === 'win';
+  if (win && !wasWin) celebrate();
+  wasWin = win;
+}
+
+function renderTask() {
+  if (!linked) { $('sum').textContent = ''; $('dots').textContent = ''; shown = ''; return; }
+  const second = other(S.turn);
+  const a = S.phase === 'first' ? S.counts[S.turn] : S.locked;
+  const b = S.phase === 'first' ? 0 : S.phase === 'win' ? S.target - S.locked : S.counts[second];
+  const key = [S.phase, S.turn, S.target, a, b].join();
+  if (key === shown) return;
+  shown = key;
+  const css = who => who === me ? 'm' : 'f';
+  // never show a wrong sum: the missing number stays "?" until it is found
+  const first = a && a < S.target ? a : '?', missing = S.phase === 'win' ? b : '?';
+  $('sum').innerHTML = `<span class="${css(S.turn)}">${first}</span>+<span class="${css(second)}">${missing}</span>=${S.target}`;
+  let dots = '';
+  for (let i = 0; i < Math.max(S.target, a + b); i++)
+    dots += `<span class="dot ${i >= S.target ? 'extra' : i < a ? css(S.turn) : i < a + b ? css(second) : ''}"></span>`;
+  $('dots').innerHTML = dots;
+  $('task').classList.toggle('win', S.phase === 'win');
+}
+
+let audio;
+function chime() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    [523, 659, 784, 1047].forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.12;
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.55);
+    });
+  } catch {}
+}
+function celebrate() {
+  chime();
+  for (let i = 0; i < 16; i++) {
+    const el = document.createElement('div');
+    el.className = 'fly';
+    el.textContent = CHEERS[rnd(0, CHEERS.length - 1)];
+    el.style.left = rnd(0, 90) + 'vw';
+    el.style.setProperty('--dx', rnd(-15, 15) + 'vw');
+    el.style.setProperty('--t', (1.8 + Math.random() * 1.2) + 's');
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+}
+
+// ---------- finger counting (same as Fun Arithmetics) ----------
+let hands = null, myCount = 0, recent = [], lastHandsSeen = 0, lastVideoTime = -1;
+
+// lm: 21 landmarks in pixels. A finger is up when its tip is clearly farther from the
+// wrist than its middle joint, which works for upright and tilted hands alike.
+function fingersUp(lm) {
+  const d = (i, j) => Math.hypot(lm[i].x - lm[j].x, lm[i].y - lm[j].y);
+  const up = [[8, 6], [12, 10], [16, 14], [20, 18]].filter(([tip, mid]) => d(0, tip) > d(0, mid) * 1.15).map(([tip]) => tip);
+  if (d(4, 5) > d(0, 9) * 0.6 && d(4, 17) > d(3, 17)) up.push(4); // thumb: far from the index finger
+  return up;
+}
+// the most common count of the last 0.4 seconds, so one bad frame doesn't change it
+function smooth(n, now) {
+  recent = [{ n, now }, ...recent].filter(r => now - r.now < 400); // newest first: it wins a tie
+  const times = c => recent.filter(r => r.n === c).length;
+  return recent.reduce((best, r) => times(r.n) > times(best) ? r.n : best, n);
+}
+
+function trackHands(now) {
+  requestAnimationFrame(trackHands);
+  if (!hands || myVideo.currentTime === lastVideoTime) return;
+  lastVideoTime = myVideo.currentTime;
+  const w = canvas.width = myVideo.videoWidth, h = canvas.height = myVideo.videoHeight; // also clears it
+  let n = 0;
+  for (const lm of hands.detectForVideo(myVideo, now).landmarks) {
+    const px = lm.map(p => ({ x: p.x * w, y: p.y * h })), up = fingersUp(px);
+    n += up.length;
+    lastHandsSeen = now;
+    ctx.fillStyle = ctx.shadowColor = '#ffd84d'; ctx.shadowBlur = 18;
+    for (const i of up) { ctx.beginPath(); ctx.arc(px[i].x, px[i].y, w * .022, 0, 7); ctx.fill(); } // a dot on every finger that counts
+  }
+  myCount = smooth(n, now);
+}
+
+async function loadHands() {
+  const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const { FilesetResolver, HandLandmarker } = await import(`${base}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${base}/wasm`);
+  const make = delegate => HandLandmarker.createFromOptions(files, {
+    baseOptions: { delegate, modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' },
+    runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 });
+  hands = await make('GPU').catch(() => make('CPU'));
+}
+
+// ---------- start, invite, leave ----------
+const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !stream) return;
+  keepAwake();
+  if (peer?.disconnected && !peer.destroyed) peer.reconnect(); // phones cut the line while WhatsApp is open
+});
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  $('go').textContent = '⏳';
+  chime(); // the first tap also unlocks sound on phones
+  try { navigator.audioSession && (navigator.audioSession.type = 'play-and-record'); } catch {}
+  try {
+    const video = { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } };
+    const audio = { echoCancellation: true, noiseSuppression: true };
+    stream = await navigator.mediaDevices.getUserMedia({ video, audio })
+      .catch(() => navigator.mediaDevices.getUserMedia({ video })); // no microphone: play without sound
+    myVideo.srcObject = stream;
+    await myVideo.play();
+    await loadHands();
+  } catch (e) {
+    console.error(e);
+    stream?.getTracks().forEach(t => t.stop());
+    $('go').textContent = '📷✖️';
+    return;
+  }
+  $('start').hidden = true;
+  $('leave').hidden = false;
+  keepAwake();
+  connect();
+  requestAnimationFrame(trackHands);
+  setInterval(tick, TICK_MS);
+};
+
+$('share').onclick = async () => {
+  try {
+    if (navigator.share) await navigator.share({ url: inviteUrl });
+    else { await navigator.clipboard.writeText(inviteUrl); $('share').textContent = '✅'; setTimeout(() => $('share').textContent = '🔗', 1500); }
+  } catch {}
+};
+
+$('leave').onclick = () => { // hang up; the old invite link stops working
+  try { sessionStorage.removeItem('tt_room'); } catch {}
+  peer?.destroy();
+  stream.getTracks().forEach(t => t.stop());
+  location.replace(location.href.split('#')[0]);
+};
+</script>
+</body>
+</html>
