@@ -18,9 +18,13 @@
   #start { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 7vmin;
     align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, #3b2f8f, #1b1640); }
   #start .hands { font-size: 17vmin; white-space: nowrap; }
-  #go { width: 34vmin; height: 34vmin; border-radius: 28%; background: #2fbf71; font-size: 16vmin;
-    box-shadow: 0 8px 0 rgba(0,0,0,.25); }
-  #go:active { transform: translateY(4px); }
+  #start .choice { display: flex; gap: 8vmin; }
+  #start .choice button { width: 34vmin; height: 34vmin; border-radius: 28%; font-size: 17vmin; box-shadow: 0 8px 0 rgba(0,0,0,.25); }
+  #start button:active { transform: translateY(4px); }
+  #host { background: #2fbf71; } #join { background: var(--friend); }
+  #typed { font-size: 16vmin; letter-spacing: 4vmin; margin-right: -4vmin; height: 1em; }
+  #keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3vmin; }
+  #keys button { width: 20vmin; height: 15vmin; border-radius: 4vmin; background: rgba(255,255,255,.16); font-size: 9vmin; }
 
   /* ---------- two rows, with the task between them ---------- */
   #game { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto 1fr; }
@@ -50,9 +54,13 @@
   .bubble b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     font-size: min(11vmin, 66px); font-weight: 800; }
 
-  #wait { position: absolute; inset: 0; display: flex; gap: 6vmin; align-items: center; justify-content: center; font-size: 16vmin; }
-  #waitIcon { animation: bob 1.2s ease-in-out infinite; }
-  #share { width: 28vmin; height: 28vmin; border-radius: 28%; background: var(--friend); font-size: 13vmin; box-shadow: 0 6px 0 rgba(0,0,0,.25); }
+  #wait { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4vmin; align-items: center; justify-content: center; }
+  #waitIcon { font-size: 12vmin; animation: bob 1.2s ease-in-out infinite; }
+  #code { font-size: 22vmin; font-weight: 800; letter-spacing: 3vmin; margin-right: -3vmin; }
+  #answer { display: flex; gap: 8vmin; }
+  #answer button { width: 22vmin; height: 17vmin; border-radius: 5vmin; font-size: 11vmin; }
+  #yes { background: #2fbf71; } #no { background: #e5484d; }
+  #diag { position: absolute; left: 10px; bottom: 8px; font-size: 11px; opacity: .5; } /* for grown-ups, when it won't connect */
   #hint { position: absolute; left: 50%; bottom: 14px; margin-left: -8vmin; font-size: 16vmin; animation: bob 1s ease-in-out infinite; }
   @keyframes bob { 50% { transform: translateY(-10px); } }
 
@@ -73,13 +81,22 @@
 <body>
 <div id="start">
   <div class="hands">🖐️➕✌️</div>
-  <button id="go" aria-label="Play">▶️</button>
+  <div class="choice" id="choice">
+    <button id="host" aria-label="Start a game and get a code">🏠</button>
+    <button id="join" aria-label="I have a code">🔑</button>
+  </div>
+  <div id="typed" hidden></div>
+  <div id="keys" hidden></div>
 </div>
 
 <div id="game">
   <div class="row" id="friendRow">
     <video id="friendVideo" playsinline autoplay></video>
-    <div id="wait"><span id="waitIcon">⏳</span><button id="share" aria-label="Invite a friend" hidden>🔗</button></div>
+    <div id="wait">
+      <div id="code"></div><div id="waitIcon">⏳</div>
+      <div id="answer" hidden><button id="yes" aria-label="Let the friend in">✓</button><button id="no" aria-label="Refuse">✕</button></div>
+      <div id="diag"></div>
+    </div>
     <div class="bubble" hidden><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><circle class="ring" cx="50" cy="50" r="44" pathLength="1" stroke-dasharray="1"/></svg><b></b></div>
   </div>
   <div id="task"><div id="sum"></div><div id="dots"></div></div>
@@ -95,7 +112,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
 <script>
-// Two children, two phones. The phone that sends the invite is the "host": it runs the game and
+// Two children, two phones. The phone that shows the code is the "host": it runs the game and
 // sends the state to the "guest" ten times a second. The guest only sends its finger count back.
 const HOLD_MS = 1500;            // a number must be held this long to count
 const GRACE_MS = 1500;           // time to look at a new task before holding starts
@@ -111,16 +128,15 @@ const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
 const int = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(n)) || 0)); // never trust numbers from the network
 
 // ---------- who am I, which room ----------
-// The invite link carries a long random room name after the #, so nobody can guess it.
-const store = (box, key, value) => { try { if (value !== undefined) box.setItem(key, value); return box.getItem(key); } catch { return value ?? null; } };
-let room = location.hash.slice(1);
-const isHost = !room;
-if (isHost) room = store(sessionStorage, 'tt_room') || store(sessionStorage, 'tt_room', 'tt-' + crypto.randomUUID());
-const me = isHost ? 'host' : 'guest', friend = isHost ? 'guest' : 'host';
-const inviteUrl = location.href.split('#')[0] + '#' + room;
+// The host shows a 4-digit code, the guest types it. A code this short can be guessed, so the host
+// also has to let the guest in, and no video or sound is sent before that.
+const ANIMALS = ['🐶', '🐱', '🐸', '🦁', '🐵', '🐷', '🐰', '🐻', '🐼', '🐔', '🦋', '🐢', '🐙', '🦀', '🐝', '🐘'];
+const store = (key, value) => { try { if (value !== undefined) localStorage.setItem(key, value); return localStorage.getItem(key); } catch { return value ?? null; } };
+let isHost = true, me = 'host', friend = 'guest', code = '';
+const roomId = () => 'kerimoff-together-ten-' + code;
 
 // ---------- the game, run by the host ----------
-let S = { phase: 'first', turn: 'host', target: 3, locked: 0, held: 0, stars: int(store(localStorage, 'tt_stars'), 0, 1e6), counts: { host: 0, guest: 0 } };
+let S = { phase: 'first', turn: 'host', target: 3, locked: 0, held: 0, stars: int(store('tt_stars'), 0, 1e6), counts: { host: 0, guest: 0 } };
 let holdStart = 0, holdCount = 0, notBefore = 0;
 const other = who => who === 'host' ? 'guest' : 'host';
 const activePlayer = () => S.phase === 'first' ? S.turn : S.phase === 'second' ? other(S.turn) : null;
@@ -143,7 +159,7 @@ function step(now) {
   if (S.held < 1) return;
   S.held = 0; holdStart = now;
   if (S.phase === 'first') { S.phase = 'second'; S.locked = count; notBefore = now + 500; }
-  else { S.phase = 'win'; S.stars++; notBefore = now + 3000; store(localStorage, 'tt_stars', S.stars); }
+  else { S.phase = 'win'; S.stars++; notBefore = now + 3000; store('tt_stars', S.stars); }
 }
 
 function cleanState(d) {
@@ -154,23 +170,35 @@ function cleanState(d) {
 
 // ---------- connection ----------
 let peer = null, conn = null, stream = null, linked = false, lastHeard = 0, tryAt = 0;
+let knock = '';       // host: a guest is at the door, shown as three animals on both phones
+let friendId = '';    // host: the guest we let in may come back after a short network cut
+let blocked = false;  // the two networks could not reach each other
+
+const wait = (icon, answer = false) => { $('waitIcon').textContent = icon; $('answer').hidden = !answer; };
+const diag = (key, value) => { diag[key] = value; $('diag').textContent = `server: ${diag.server} · link: ${diag.link || '-'}`; };
 
 function connect() {
-  peer = isHost ? new Peer(room) : new Peer();
-  const p = peer;
-  p.on('open', () => { if (isHost) $('share').hidden = linked; else tryAt = 0; });
-  p.on('disconnected', () => setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000));
+  if (isHost) code = String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000);
+  diag('server', 'connecting');
+  const p = peer = isHost ? new Peer(roomId()) : new Peer();
+  p.on('open', () => { diag('server', 'ok'); $('code').textContent = code; tryAt = 0; });
+  p.on('disconnected', () => { diag('server', 'lost'); setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000); });
   p.on('error', e => {
     console.warn('peer', e.type);
-    if (e.type === 'peer-unavailable') { $('waitIcon').textContent = '⏳'; tryAt = performance.now() + 3000; } // friend not there yet
-    else if (p.destroyed) setTimeout(connect, 3000);
+    if (e.type === 'peer-unavailable') { wait('❓'); tryAt = performance.now() + 3000; return; } // nobody has this code
+    diag('server', e.type);
+    if (p.destroyed) setTimeout(connect, 2000); // also when another game has this code: take a new one
   });
   if (!isHost) return;
   p.on('connection', c => {
+    c.on('iceStateChanged', state => diag('link', state));
     c.on('open', () => {
-      if (linked) { c.send({ full: true }); setTimeout(() => c.close(), 1000); return; } // only two can play
-      conn = c;
-      link();
+      if (conn && c.peer !== conn.peer) { c.send({ full: true }); setTimeout(() => c.close(), 1000); return; } // only two can play
+      conn = c; heard();
+      if (c.peer === friendId) { link(); return; }
+      linked = false;
+      knock = Array.from({ length: 3 }, () => ANIMALS[rnd(0, ANIMALS.length - 1)]).join('');
+      wait('🔔' + knock, true);
     });
     c.on('data', d => { if (c === conn) { heard(); S.counts.guest = int(d?.count, 0, 10); } });
     c.on('close', () => { if (c === conn) unlink(); });
@@ -180,17 +208,23 @@ function connect() {
     else call.close();
   });
 }
+$('yes').onclick = () => { if (conn?.open) { friendId = conn.peer; link(); } };
+$('no').onclick = () => { const c = conn; if (!c) return; if (c.open) c.send({ full: true }); unlink(); setTimeout(() => c.close(), 1000); };
 
-function join() { // guest: knock on the host's door
+function knockOnDoor() { // guest
   tryAt = performance.now() + 15000;
+  blocked = false;
   conn?.close();
-  const c = conn = peer.connect(room, { serialization: 'json' });
+  const c = conn = peer.connect(roomId(), { serialization: 'json' });
+  c.on('iceStateChanged', state => diag('link', state));
+  c.on('error', () => blocked = true);
   c.on('data', d => {
     if (c !== conn || !d) return;
-    if (d.full) { $('waitIcon').textContent = '👫🚫'; tryAt = performance.now() + 4000; return; }
+    if (d.full) { wait('🚫'); tryAt = performance.now() + 6000; return; }
     heard();
+    if (d.knock) { wait('🔔' + String(d.knock).slice(0, 12)); tryAt = performance.now() + 15000; return; }
     S = cleanState(d);
-    if (!linked) { link(); peer.call(room, stream).on('stream', showFriend); }
+    if (!linked) { link(); peer.call(roomId(), stream).on('stream', showFriend); }
   });
   c.on('close', () => { if (c === conn) unlink(); });
 }
@@ -198,27 +232,27 @@ function join() { // guest: knock on the host's door
 const heard = () => lastHeard = performance.now();
 function showFriend(s) { friendVideo.srcObject = s; friendVideo.play().catch(() => {}); }
 function link() {
-  linked = true; heard();
+  linked = true; knock = ''; heard();
   notBefore = performance.now() + GRACE_MS;
   $('wait').hidden = true;
 }
 function unlink() {
-  linked = false; conn = null; S.counts[friend] = 0;
-  tryAt = performance.now() + 2000;
+  linked = false; conn = null; knock = ''; S.counts[friend] = 0;
+  tryAt = performance.now() + 3000;
   friendVideo.srcObject = null;
-  $('wait').hidden = false; $('waitIcon').textContent = '⏳';
+  $('wait').hidden = false;
+  if ($('waitIcon').textContent !== '🚫') wait(blocked ? '📶✖️' : '⏳');
 }
 
 function tick() {
   const now = performance.now();
   S.counts[me] = myCount;
-  if (linked && now - lastHeard > SILENCE_MS) { const c = conn; unlink(); c.close(); }
-  if (linked) {
-    if (isHost) step(now);
-    if (conn.open) conn.send(isHost ? S : { count: myCount });
-  } else if (!isHost && peer?.open && now > tryAt) {
-    if (conn) $('waitIcon').textContent = '📶✖️'; // the friend is there, but the two networks can't reach each other
-    join();
+  if ((linked || knock) && now - lastHeard > SILENCE_MS) { const c = conn; unlink(); c.close(); }
+  if (linked && isHost) step(now);
+  if (conn?.open) conn.send(!isHost ? { count: myCount } : linked ? S : { knock });
+  else if (!isHost && !linked && peer?.open && now > tryAt) {
+    if (conn) wait('📶✖️'); // the host is there, but the two networks can't reach each other
+    knockOnDoor();
   }
   render(now);
 }
@@ -342,12 +376,13 @@ const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !stream) return;
   keepAwake();
-  if (peer?.disconnected && !peer.destroyed) peer.reconnect(); // phones cut the line while WhatsApp is open
+  if (peer?.disconnected && !peer.destroyed) peer.reconnect(); // phones cut the line while another app is open
 });
 
-$('go').onclick = async () => {
-  $('go').disabled = true;
-  $('go').textContent = '⏳';
+async function start(host) {
+  isHost = host; me = host ? 'host' : 'guest'; friend = host ? 'guest' : 'host';
+  $('choice').hidden = $('typed').hidden = $('keys').hidden = true;
+  document.querySelector('.hands').textContent = '⏳';
   chime(); // the first tap also unlocks sound on phones
   try { navigator.audioSession && (navigator.audioSession.type = 'play-and-record'); } catch {}
   try {
@@ -361,7 +396,7 @@ $('go').onclick = async () => {
   } catch (e) {
     console.error(e);
     stream?.getTracks().forEach(t => t.stop());
-    $('go').textContent = '📷✖️';
+    document.querySelector('.hands').textContent = '📷✖️';
     return;
   }
   $('start').hidden = true;
@@ -370,20 +405,26 @@ $('go').onclick = async () => {
   connect();
   requestAnimationFrame(trackHands);
   setInterval(tick, TICK_MS);
-};
+}
 
-$('share').onclick = async () => {
-  try {
-    if (navigator.share) await navigator.share({ url: inviteUrl });
-    else { await navigator.clipboard.writeText(inviteUrl); $('share').textContent = '✅'; setTimeout(() => $('share').textContent = '🔗', 1500); }
-  } catch {}
-};
+$('host').onclick = () => start(true);
+$('join').onclick = () => { $('choice').hidden = true; $('typed').hidden = $('keys').hidden = false; type(''); };
+function type(text) {
+  code = text;
+  $('typed').textContent = code.padEnd(4, '·');
+  if (code.length === 4) start(false);
+}
+for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9, '✕', 0, '⌫']) {
+  const b = document.createElement('button');
+  b.textContent = k;
+  b.onclick = () => k === '✕' ? location.reload() : k === '⌫' ? type(code.slice(0, -1)) : type(code + k);
+  $('keys').append(b);
+}
 
-$('leave').onclick = () => { // hang up; the old invite link stops working
-  try { sessionStorage.removeItem('tt_room'); } catch {}
+$('leave').onclick = () => { // hang up; the code stops working
   peer?.destroy();
   stream.getTracks().forEach(t => t.stop());
-  location.replace(location.href.split('#')[0]);
+  location.reload();
 };
 </script>
 </body>
