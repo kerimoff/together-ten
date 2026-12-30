@@ -21,5 +21,9 @@ Privacy: no accounts and no recording. Video and sound are encrypted between the
 start only after the first phone taps ✓, because a 4-digit code can be guessed. ✕ ends the game
 and its code.
 
+When a direct connection is blocked, the encrypted video goes through Cloudflare's relay.
+`relay/worker.js` is the Cloudflare Worker that hands out short-lived relay access. Its key is stored
+only in Cloudflare.
+
 Single `index.html`. Hand tracking by [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker),
 which runs on the device. The phones find each other through the free [PeerJS](https://peerjs.com) server.
